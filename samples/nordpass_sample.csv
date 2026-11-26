@@ -1,0 +1,6 @@
+name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,pin,expirydate,zipcode,folder,shared_folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields
+Personal,,,,,,,,,,,,,,,,,,,,,,folder,
+GitHub,https://github.com,,jane@example.com,correct-horse-1,Work account,,,,,,,Personal,,,,,,,,,,password,
+Netflix,https://netflix.com,,jane@example.com,old-password-9,,,,,,,,Personal,,,,,,,,,,password,
+Example Visa,,,,,,Jane Doe,4111111111111111,123,0000,12/29,60601,Personal,,,,,,,,,,credit_card,
+Jane ID,,,,,,,,,,,,,,Jane Doe,555-0100,jane@example.com,1 Main St,,Chicago,US,IL,identity,

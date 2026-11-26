@@ -1,0 +1,5 @@
+folder,favorite,type,name,notes,fields,reprompt,archivedDate,login_uri,login_username,login_password,login_totp
+Personal,1,login,GitHub,Has 2FA,,0,,"https://www.github.com,https://gist.github.com",jane@example.com,correct-horse-1,JBSWY3DPEHPK3PXP
+Personal,,login,Netflix,,,0,,https://www.netflix.com,jane@example.com,new-password-2,
+Email,,login,Gmail,,,1,,https://mail.google.com,jane@example.com,example-pass-3,
+,,note,Wi-Fi,Network: Home / Pass: example,,0,,,,,

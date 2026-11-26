@@ -1,0 +1,8 @@
+# Never commit real password exports or merged output
+*.csv
+!samples/*.csv
+
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

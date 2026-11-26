@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none';">
+<title>NordWarden CSVMerger: merge NordPass + Bitwarden for Notion</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #fff; --text: #1f1f1f; --muted: #6b6b6b;
+    --border: #e3e3e0; --accent: #2e6bd9; --accent-weak: #e8effc;
+    --ok: #1f7a4d; --ok-weak: #e5f4ec; --warn: #9a5b00; --warn-weak: #fdf1de;
+    --bad: #b3261e; --bad-weak: #fbe9e7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191919; --card: #232323; --text: #ececec; --muted: #9b9b9b;
+      --border: #363636; --accent: #6b9cf0; --accent-weak: #1e2a40;
+      --ok: #5cc28f; --ok-weak: #1b2e24; --warn: #e0a64a; --warn-weak: #33291a;
+      --bad: #f08a80; --bad-weak: #3a1f1d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .notice {
+    background: var(--warn-weak); color: var(--warn); border-radius: 8px;
+    padding: 10px 14px; font-size: 14px; margin-bottom: 20px;
+  }
+  .notice b { color: inherit; }
+  #drop, .drop {
+    border: 2px dashed var(--border); border-radius: 12px; background: var(--card);
+    padding: 40px 20px; text-align: center; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  #drop.over, .drop.over { border-color: var(--accent); background: var(--accent-weak); }
+  #drop strong, .drop strong { display: block; font-size: 17px; margin-bottom: 4px; }
+  #drop span, .drop span { color: var(--muted); font-size: 14px; }
+  #files { display: grid; gap: 12px; margin-top: 20px; }
+  .file {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .file-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .file-name { font-weight: 600; word-break: break-all; }
+  .badge {
+    font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  }
+  .badge.np { background: var(--accent-weak); color: var(--accent); }
+  .badge.bw { background: var(--ok-weak); color: var(--ok); }
+  .badge.bad { background: var(--bad-weak); color: var(--bad); }
+  .count { color: var(--muted); font-size: 14px; }
+  .remove {
+    margin-left: auto; background: none; border: none; color: var(--muted);
+    cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 6px;
+  }
+  .remove:hover { color: var(--text); }
+  .cols { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .col {
+    font: 12px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace;
+    padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border);
+  }
+  .col.extra { background: var(--warn-weak); color: var(--warn); border-color: transparent; }
+  .legend { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .err { color: var(--bad); font-size: 14px; margin-top: 6px; }
+  .actions { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button.primary {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  button.secondary {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 9px 16px; font: inherit; cursor: pointer;
+  }
+  #result, #result2 { margin-top: 24px; }
+  #file2 { margin-top: 20px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  }
+  .stat .n { font-size: 24px; font-weight: 700; }
+  .stat .l { color: var(--muted); font-size: 13px; }
+  .stat.warn .n { color: var(--warn); }
+  .preview-wrap {
+    margin-top: 16px; overflow: auto; max-height: 420px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--card);
+  }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--card); font-weight: 600; }
+  tr.conflict td { background: var(--warn-weak); }
+  .mask { letter-spacing: 1px; color: var(--muted); }
+  details { margin-top: 32px; color: var(--muted); font-size: 14px; }
+  details summary { cursor: pointer; color: var(--text); }
+  details li { margin: 4px 0; }
+  .hidden { display: none; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+  .tab {
+    background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px;
+    padding: 10px 14px; font: inherit; color: var(--muted); cursor: pointer;
+  }
+  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .opt { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; }
+  .msgs { margin-top: 14px; display: grid; gap: 8px; }
+  .msg { border-radius: 8px; padding: 9px 12px; font-size: 14px; }
+  .msg.warn { background: var(--warn-weak); color: var(--warn); }
+  .msg.info { background: var(--accent-weak); color: var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>NordWarden CSVMerger</h1>
+  <p class="sub">Merge NordPass and Bitwarden exports into one CSV for Notion, and turn it back into files both managers can import.</p>
+
+  <div class="notice">
+    <b>Runs entirely in your browser.</b> Your files are never uploaded, and this page makes no network requests.
+    Notion doesn't encrypt your data the way a password manager does, so import into a private page, and delete the CSV files when you're done.
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-merge" aria-selected="true">1 · Merge for Notion</button>
+    <button class="tab" role="tab" id="tab-export" aria-selected="false">2 · Back to NordPass / Bitwarden</button>
+  </div>
+
+  <section id="panel-merge">
+  <div id="drop" tabindex="0" role="button" aria-label="Add CSV files">
+    <strong>Drag your CSV exports here</strong>
+    <span>or click to choose files: NordPass, Bitwarden or both, in any order</span>
+    <input id="picker" type="file" accept=".csv,text/csv" multiple hidden>
+  </div>
+
+  <div id="files"></div>
+
+  <div class="actions">
+    <button id="merge" class="primary" disabled>Merge</button>
+    <button id="download" class="primary hidden">Download notion_import.csv</button>
+    <button id="download-excel" class="secondary hidden" title="Keeps expiry dates, PINs, ZIPs and card numbers as text in Excel. For viewing only, not for importing into Notion.">Excel-safe copy</button>
+    <button id="reveal" class="secondary hidden">Show passwords</button>
+    <button id="reset" class="secondary hidden">Start over</button>
+  </div>
+
+  <div id="result"></div>
+
+  <details>
+    <summary>How to import into Notion</summary>
+    <ol>
+      <li>In Notion, click <b>Import → CSV</b> and choose <code>notion_import.csv</code>.</li>
+      <li>Change <b>Type</b>, <b>Source</b>, <b>Folder</b> to Select; <b>Favorite</b>, <b>Reprompt</b>, <b>Archived</b>, <b>Conflict</b> to Checkbox; <b>URL</b> to URL; and <b>Card Number</b>, <b>CVC</b>, <b>PIN</b>, <b>Phone</b>, <b>ZIP</b>, <b>Expiry Date</b> to <b>Text</b>. If Notion made those Number columns, it dropped leading zeros. Fix the types, delete the rows, then use <b>⋯ → Merge with CSV</b> to import the file again.</li>
+      <li>Filter on <b>Conflict</b> to review logins whose passwords differ between the two managers.</li>
+      <li>Delete your exports and <code>notion_import.csv</code>.</li>
+    </ol>
+    <p><b>Opening it in Excel?</b> Excel turns expiry dates like <code>05/29</code> into dates and drops leading zeros. Use <b>Excel-safe copy</b> for viewing in Excel, and import the normal file into Notion.</p>
+  </details>
+  </section>
+
+  <section id="panel-export" class="hidden">
+  <div id="drop2" class="drop" tabindex="0" role="button" aria-label="Add merged CSV">
+    <strong>Drag your merged CSV here</strong>
+    <span><code>notion_import.csv</code>, its Excel-safe copy, or a CSV exported from your Notion database</span>
+    <input id="picker2" type="file" accept=".csv,text/csv" hidden>
+  </div>
+
+  <div id="file2"></div>
+
+  <label class="opt"><input type="checkbox" id="skip-archived"> Leave out archived items</label>
+
+  <div class="actions">
+    <button id="convert" class="primary" disabled>Convert</button>
+    <button id="dl-nord" class="primary hidden">Download nordpass_import.csv</button>
+    <button id="dl-bw" class="primary hidden">Download bitwarden_import.json</button>
+    <button id="reset2" class="secondary hidden">Start over</button>
+  </div>
+
+  <div id="result2"></div>
+
+  <details>
+    <summary>How to import them</summary>
+    <ol>
+      <li><b>NordPass:</b> Settings → Import Items → CSV, then choose <code>nordpass_import.csv</code>.</li>
+      <li><b>Bitwarden:</b> Tools → Import data, choose the format <b>Bitwarden (json)</b>, then choose <code>bitwarden_import.json</code>. JSON is used because Bitwarden's CSV import can't hold cards or identities.</li>
+      <li>Importing <b>adds</b> items. Anything already in the vault will be duplicated, so import into an empty vault, or back up and delete the old items first.</li>
+      <li>Fields a manager has no place for (such as PIN, extra URLs or custom fields) are added to the end of that item's note.</li>
+      <li>Delete both files after importing.</li>
+    </ol>
+    <p>To export from Notion: open the database, click <b>⋯ → Export → Markdown &amp; CSV</b>, unzip the download and use the <code>.csv</code> inside.</p>
+  </details>
+  </section>
+</main>
+
+<script>
+/* ===== core: CSV parsing and merging (no DOM) ===== */
+const COLUMNS = [
+  "Name", "Type", "Source", "Folder", "Favorite", "URL", "Additional URLs",
+  "Username", "Password", "TOTP", "Notes",
+  "Cardholder Name", "Card Number", "CVC", "PIN", "Expiry Date", "ZIP",
+  "Full Name", "Phone", "Email", "Address 1", "Address 2", "City",
+  "State", "Country", "Custom Fields", "Shared Folder",
+  "Reprompt", "Archived", "Conflict",
+];
+const NORDPASS_REQUIRED = ["name", "url", "username", "password", "note", "cardnumber"];
+const BITWARDEN_REQUIRED = ["name", "login_uri", "login_username", "login_password"];
+const NORDPASS_KNOWN = new Set([
+  "name", "url", "additional_urls", "username", "password", "note",
+  "cardholdername", "cardnumber", "cvc", "pin", "expirydate", "zipcode",
+  "folder", "shared_folder", "full_name", "phone_number", "email",
+  "address1", "address2", "city", "country", "state", "type", "custom_fields",
+  "totp",
+]);
+const BITWARDEN_KNOWN = new Set([
+  "folder", "favorite", "type", "name", "notes", "fields", "reprompt",
+  "archiveddate", "login_uri", "login_username", "login_password", "login_totp",
+]);
+const TYPE_MAP = {
+  password: "Login", credit_card: "Card", identity: "Identity", note: "Secure Note",
+  folder: null, login: "Login", card: "Card",
+  personal_info: "Identity", "personal info": "Identity", personalinfo: "Identity",
+  contact: "Identity", contacts: "Identity", address: "Identity",
+  secure_note: "Secure Note", "secure note": "Secure Note",
+  "credit card": "Card", creditcard: "Card", payment_card: "Card",
+  "1": "Login", "2": "Secure Note", "3": "Card", "4": "Identity",
+};
+
+function parseCSV(text) {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  const rows = [];
+  let row = [], field = "", i = 0, q = false;
+  while (i < text.length) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+        q = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"') { q = true; i++; continue; }
+    if (c === ",") { row.push(field); field = ""; i++; continue; }
+    if (c === "\r") { i++; continue; }
+    if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; i++; continue; }
+    field += c; i++;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  const nonEmpty = rows.filter(r => r.some(v => v !== ""));
+  if (!nonEmpty.length) return { headers: [], records: [] };
+  const headers = nonEmpty[0].map(h => h.trim());
+  const records = nonEmpty.slice(1).map(r => {
+    const o = {};
+    headers.forEach((h, j) => { if (h) o[h] = r[j] ?? ""; });
+    return o;
+  });
+  return { headers, records };
+}
+
+function detect(headers) {
+  const h = new Set(headers.map(x => x.toLowerCase()));
+  if (BITWARDEN_REQUIRED.every(x => h.has(x))) return "Bitwarden";
+  if (NORDPASS_REQUIRED.every(x => h.has(x))) return "NordPass";
+  return null;
+}
+
+function blank() { const o = {}; COLUMNS.forEach(c => o[c] = ""); return o; }
+const g = (r, k) => (r[k] ?? "");
+
+function guessNordPassType(r) {
+  const any = ks => ks.some(k => g(r, k).trim());
+  if (any(["cardnumber", "cardholdername", "cvc", "expirydate"])) return "Card";
+  if (any(["url", "username", "password", "totp"])) return "Login";
+  if (any(["full_name", "phone_number", "email", "address1", "address2", "city", "state", "country", "zipcode"])) return "Identity";
+  return "Secure Note";
+}
+
+function fromNordPass(r) {
+  const rawType = g(r, "type").trim().toLowerCase();
+  const t = Object.prototype.hasOwnProperty.call(TYPE_MAP, rawType) ? TYPE_MAP[rawType] : guessNordPassType(r);
+  if (t === null) return null; // NordPass exports folders as rows
+  return Object.assign(blank(), {
+    "Name": g(r, "name"), "Type": t || "Login", "Source": "NordPass",
+    "Folder": g(r, "folder"), "URL": g(r, "url"), "Additional URLs": g(r, "additional_urls"),
+    "Username": g(r, "username"), "Password": g(r, "password"), "TOTP": g(r, "totp"), "Notes": g(r, "note"),
+    "Cardholder Name": g(r, "cardholdername"), "Card Number": g(r, "cardnumber"),
+    "CVC": g(r, "cvc"), "PIN": g(r, "pin"), "Expiry Date": g(r, "expirydate"), "ZIP": g(r, "zipcode"),
+    "Full Name": g(r, "full_name"), "Phone": g(r, "phone_number"), "Email": g(r, "email"),
+    "Address 1": g(r, "address1"), "Address 2": g(r, "address2"), "City": g(r, "city"),
+    "State": g(r, "state"), "Country": g(r, "country"),
+    "Custom Fields": g(r, "custom_fields"), "Shared Folder": g(r, "shared_folder"),
+    "Favorite": "No", "Reprompt": "No", "Archived": "No",
+  });
+}
+
+function fromBitwarden(r) {
+  const uris = g(r, "login_uri").split(",").map(s => s.trim()).filter(Boolean);
+  return Object.assign(blank(), {
+    "Name": g(r, "name"), "Type": TYPE_MAP[g(r, "type").trim().toLowerCase()] || "Login",
+    "Source": "Bitwarden", "Folder": g(r, "folder"),
+    "Favorite": ["1", "true"].includes(g(r, "favorite").trim().toLowerCase()) ? "Yes" : "No",
+    "URL": uris[0] || "", "Additional URLs": uris.slice(1).join(", "),
+    "Username": g(r, "login_username"), "Password": g(r, "login_password"),
+    "TOTP": g(r, "login_totp"), "Notes": g(r, "notes"), "Custom Fields": g(r, "fields"),
+    "Reprompt": g(r, "reprompt").trim() === "1" ? "Yes" : "No",
+    "Archived": g(r, "archiveddate").trim() ? "Yes" : "No",
+  });
+}
+
+function site(url) {
+  if (!url) return "";
+  try {
+    let h = new URL(url.includes("://") ? url : "https://" + url).hostname.toLowerCase();
+    return h.startsWith("www.") ? h.slice(4) : h;
+  } catch { return url.toLowerCase(); }
+}
+
+function key(row) {
+  if (row.Type !== "Login") return null;
+  return (site(row.URL) || row.Name.trim().toLowerCase()) + "\u0000" + row.Username.trim().toLowerCase();
+}
+
+function mergeInto(a, b) {
+  for (const c of Object.keys(b)) if (!a[c] && b[c]) a[c] = b[c];
+  if (b.Notes && !a.Notes.includes(b.Notes)) a.Notes = (a.Notes + "\n\n" + b.Notes).trim();
+  const urls = new Set((a["Additional URLs"] + "," + b["Additional URLs"]).split(",").map(s => s.trim()).filter(Boolean));
+  if (b.URL && b.URL !== a.URL) urls.add(b.URL);
+  urls.delete(a.URL);
+  a["Additional URLs"] = [...urls].sort().join(", ");
+  if (a.Favorite === "Yes" || b.Favorite === "Yes") a.Favorite = "Yes";
+  a.Source = "Both";
+}
+
+/** files: [{name, text}] -> {columns, rows, info, stats} */
+function mergeFiles(files) {
+  const rows = [], extraCols = [], info = [];
+  for (const f of files) {
+    const { headers, records } = parseCSV(f.text);
+    const fmt = detect(headers);
+    if (!fmt) { info.push({ name: f.name, fmt: null, headers, count: records.length }); continue; }
+    const known = fmt === "NordPass" ? NORDPASS_KNOWN : BITWARDEN_KNOWN;
+    const convert = fmt === "NordPass" ? fromNordPass : fromBitwarden;
+    const extra = headers.filter(h => h && !known.has(h.toLowerCase()));
+    info.push({ name: f.name, fmt, headers, extra, count: records.length });
+    for (const rec of records) {
+      const lower = {};
+      for (const k in rec) lower[k.toLowerCase()] = rec[k];
+      const row = convert(lower);
+      if (!row) continue;
+      for (const h of extra) {
+        const col = `${fmt}: ${h}`;
+        if (!extraCols.includes(col)) extraCols.push(col);
+        row[col] = rec[h] || "";
+      }
+      if (row.Type === "Identity" && !row["Full Name"].trim()) row["Full Name"] = row.Name; // NordPass needs a full name on contacts
+      rows.push(row);
+    }
+  }
+  const out = [], seen = new Map();
+  let merged = 0, conflicts = 0;
+  for (const r of rows) {
+    const k = key(r);
+    if (k && seen.has(k)) {
+      const ex = seen.get(k);
+      if (ex.Password === r.Password || !r.Password) { mergeInto(ex, r); merged++; continue; }
+      ex.Conflict = r.Conflict = "Yes"; conflicts++;
+    } else {
+      r.Conflict = "No";
+      if (k) seen.set(k, r);
+    }
+    out.push(r);
+  }
+  return { columns: COLUMNS.concat(extraCols), rows: out, info, stats: { read: rows.length, written: out.length, merged, conflicts } };
+}
+
+function toCSV(columns, rows) {
+  const esc = v => {
+    v = v == null ? "" : String(v);
+    return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  };
+  return [columns.map(esc).join(",")].concat(rows.map(r => columns.map(c => esc(r[c])).join(","))).join("\r\n") + "\r\n";
+}
+/* ---- Excel-safe copy ---- */
+const LOOKS_NUMERIC = /^[\d\s\/\-.,+:()eE]*\d[\d\s\/\-.,+:()eE]*$/;
+const MONTH_LIKE = /^\d{0,4}[\s\-\/]?(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)[\s\-\/]?\d{0,4}$/i;
+function excelSafe(value) {
+  const v = value || "";
+  if (v && v.length < 250 && (LOOKS_NUMERIC.test(v) || (MONTH_LIKE.test(v) && /\d/.test(v)) || "=+-@".includes(v[0])))
+    return '="' + v.replace(/"/g, '""') + '"';
+  return v;
+}
+
+/* ---- Back to NordPass / Bitwarden ---- */
+const NORDPASS_OUT = [
+  "name", "url", "username", "password", "note", "cardholdername",
+  "cardnumber", "cvc", "expirydate", "zipcode", "folder", "full_name",
+  "phone_number", "email", "address1", "address2", "city", "country",
+  "state", "totp", "shared_folder",
+];
+const BW_TYPE = { "Login": 1, "Secure Note": 2, "Card": 3, "Identity": 4 };
+
+function clean(v) {
+  v = (v || "").replace(/^﻿+|﻿+$/g, "");
+  const m = v.match(/^="([\s\S]*)"$/);
+  return m ? m[1].replace(/""/g, '"') : v;
+}
+const yes = v => ["yes", "true", "1", "checked"].includes(clean(v).trim().toLowerCase());
+
+function readMerged(text) {
+  const { headers, records } = parseCSV(text);
+  const missing = ["Name", "Type", "Username", "Password"].filter(h => !headers.includes(h));
+  if (missing.length) return { error: `This doesn't look like a merged CSV from NordWarden CSVMerger (missing columns: ${missing.sort().join(", ")}).` };
+  const rows = records.map(r => {
+    const o = {};
+    for (const k in r) o[k.trim()] = clean(r[k]);
+    return o;
+  });
+  return { rows };
+}
+
+function extraNote(r, skip) {
+  const lines = [];
+  for (const label of ["Additional URLs", "PIN", "Custom Fields", "Shared Folder"]) {
+    if (skip.includes(label)) continue;
+    const v = (r[label] || "").trim();
+    if (v) lines.push(`${label}: ${v}`);
+  }
+  for (const [k, v] of Object.entries(r))
+    if ((k.startsWith("NordPass: ") || k.startsWith("Bitwarden: ")) && (v || "").trim()) lines.push(`${k}: ${v}`);
+  let note = (r.Notes || "").trim();
+  if (lines.length) note = (note ? note + "\n\n" : "") + lines.join("\n");
+  return note;
+}
+
+const TYPE_NAMES = {
+  "login": "Login", "password": "Login",
+  "secure note": "Secure Note", "note": "Secure Note", "secure_note": "Secure Note",
+  "card": "Card", "credit_card": "Card", "credit card": "Card",
+  "identity": "Identity", "contact": "Identity", "personal_info": "Identity",
+  "personal info": "Identity",
+};
+const CONTACT_FIELDS = ["Full Name", "Phone", "Email", "Address 1", "Address 2", "City", "State", "Country", "ZIP"];
+const LOGIN_OR_CARD_FIELDS = ["URL", "Username", "Password", "TOTP", "Cardholder Name", "Card Number", "CVC", "Expiry Date"];
+
+const NUMBERISH_FIELDS = ["Card Number", "CVC", "PIN", "Phone", "ZIP", "Expiry Date"];
+const NOTION_ZERO = /^0(\.0+)?$/;
+
+function luhnOk(digits) {
+  let total = 0;
+  [...digits].reverse().forEach((d, i) => {
+    let n = +d;
+    if (i % 2) n = n > 4 ? n * 2 - 9 : n * 2;
+    total += n;
+  });
+  return total % 10 === 0;
+}
+
+function cardProblem(number) {
+  const digits = number.replace(/[\s-]/g, "");
+  if (!digits) return null;
+  if (!/^\d{12,19}$/.test(digits)) return "isn't 12 to 19 digits";
+  if (!luhnOk(digits)) return "fails the card-number checksum";
+  return null;
+}
+
+function normalize(r) {
+  for (const k of NUMBERISH_FIELDS) if (NOTION_ZERO.test((r[k] || "").trim())) r[k] = "";
+  const raw = (r.Type || "").trim();
+  let t = Object.prototype.hasOwnProperty.call(TYPE_NAMES, raw.toLowerCase()) ? TYPE_NAMES[raw.toLowerCase()] : raw;
+  const has = ks => ks.some(k => (r[k] || "").trim());
+  if (["", "Secure Note", "Login"].includes(t) && has(CONTACT_FIELDS) && !has(LOGIN_OR_CARD_FIELDS)) t = "Identity";
+  r.Type = t || "Login";
+  if (r.Type === "Identity" && !(r["Full Name"] || "").trim()) r["Full Name"] = r.Name || "";
+  return r;
+}
+
+function toNordPass(r) {
+  const G = k => r[k] || "";
+  // NordPass only imports a row as a contact when full_name is filled in
+  const fullName = G("Full Name");
+  return {
+    name: G("Name"), url: G("URL"), username: G("Username"), password: G("Password"),
+    note: extraNote(r, ["Shared Folder"]),
+    cardholdername: G("Cardholder Name"), cardnumber: G("Card Number"), cvc: G("CVC"),
+    expirydate: G("Expiry Date"), zipcode: G("ZIP"), folder: G("Folder"),
+    full_name: fullName, phone_number: G("Phone"), email: G("Email"),
+    address1: G("Address 1"), address2: G("Address 2"), city: G("City"),
+    country: G("Country"), state: G("State"), totp: G("TOTP"), shared_folder: G("Shared Folder"),
+  };
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+function parseExpiry(v) {
+  v = v.trim();
+  if (!v) return [null, null];
+  const yr = y => y.length === 2 ? "20" + y : y;
+  let m = v.match(/^(\d{4})[-\/](\d{1,2})$/);
+  if (m) return [String(parseInt(m[2], 10)), m[1]];
+  m = v.match(/^(\d{1,2})\s*[-\/.\s]\s*(\d{2}|\d{4})$/);
+  if (m) return [String(parseInt(m[1], 10)), yr(m[2])];
+  m = v.match(/^([A-Za-z]{3})[A-Za-z]*\s*[-\/\s]\s*(\d{2}|\d{4})$/);
+  if (m && MONTHS.includes(m[1].toLowerCase())) return [String(MONTHS.indexOf(m[1].toLowerCase()) + 1), yr(m[2])];
+  return [null, null];
+}
+
+function cardBrand(number) {
+  const n = number.replace(/\D/g, "");
+  if (n.startsWith("4")) return "Visa";
+  if (/^(5[1-5]|2[2-7])/.test(n)) return "Mastercard";
+  if (/^3[47]/.test(n)) return "Amex";
+  if (/^(6011|65|64[4-9])/.test(n)) return "Discover";
+  return null;
+}
+
+function parseFields(text) {
+  const out = [];
+  for (const line of (text || "").split(/\r\n|\r|\n/)) {
+    if (!line.trim()) continue;
+    const i = line.indexOf(": ");
+    const [name, value] = i === -1 ? ["Field", line] : [line.slice(0, i), line.slice(i + 2)];
+    out.push({ name: name.trim(), value, type: 0, linkedId: null });
+  }
+  return out;
+}
+
+function newId() {
+  if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+const DATA_FIELDS = [
+  "URL", "Username", "Password", "TOTP", "Cardholder Name", "Card Number", "CVC",
+  "Expiry Date", "ZIP", "Full Name", "Phone", "Email", "Address 1", "Address 2",
+  "City", "State", "Country",
+];
+const USED_BY_TYPE = {
+  1: ["URL", "Username", "Password", "TOTP"],
+  2: [],
+  3: ["Cardholder Name", "Card Number", "CVC", "Expiry Date", "ZIP"],
+  4: ["Full Name", "Phone", "Email", "Address 1", "Address 2", "City", "State", "Country", "ZIP", "Username"],
+};
+
+function toBitwarden(r, folderIds, warnings) {
+  const G = k => r[k] || "";
+  const typ = G("Type").trim() || "Login";
+  const bwType = BW_TYPE[typ] || 1;
+  const item = {
+    id: newId(), folderId: folderIds[G("Folder").trim()] ?? null, type: bwType,
+    reprompt: yes(G("Reprompt")) ? 1 : 0, name: G("Name") || "(no name)", notes: null,
+    favorite: yes(G("Favorite")), fields: parseFields(G("Custom Fields")), collectionIds: null,
+  };
+  let note = extraNote(r, ["Custom Fields"]);
+  if (bwType === 1) {
+    const uris = [G("URL")].concat(G("Additional URLs").split(",").map(u => u.trim()));
+    item.login = {
+      uris: uris.filter(u => u.trim()).map(uri => ({ match: null, uri })),
+      username: G("Username") || null, password: G("Password") || null, totp: G("TOTP") || null,
+    };
+    note = note.split(/\r\n|\r|\n/).filter(l => !l.startsWith("Additional URLs: ")).join("\n").trim();
+  } else if (bwType === 2) {
+    item.secureNote = { type: 0 };
+  } else if (bwType === 3) {
+    const problem = cardProblem(G("Card Number"));
+    if (problem) warnings.push(`Card number on '${item.name}' ${problem}. Notion may have stored it as a number and changed it. Check it against your original export.`);
+    const [month, year] = parseExpiry(G("Expiry Date"));
+    if (G("Expiry Date").trim() && !month) {
+      warnings.push(`Couldn't read expiry '${G("Expiry Date")}' on card '${item.name}'; added it to the note.`);
+      note = (note ? note + "\n" : "") + `Expiry Date: ${G("Expiry Date")}`;
+    }
+    item.card = {
+      cardholderName: G("Cardholder Name") || null, brand: cardBrand(G("Card Number")),
+      number: G("Card Number") || null, expMonth: month, expYear: year, code: G("CVC") || null,
+    };
+    if (G("ZIP").trim()) note = (note ? note + "\n" : "") + `ZIP: ${G("ZIP")}`;
+  } else if (bwType === 4) {
+    const parts = G("Full Name").split(/\s+/).filter(Boolean);
+    item.identity = {
+      title: null, firstName: parts[0] || null, middleName: parts.slice(1, -1).join(" ") || null,
+      lastName: parts.length > 1 ? parts[parts.length - 1] : null,
+      address1: G("Address 1") || null, address2: G("Address 2") || null, address3: null,
+      city: G("City") || null, state: G("State") || null, postalCode: G("ZIP") || null,
+      country: G("Country") || null, company: null, email: G("Email") || null, phone: G("Phone") || null,
+      ssn: null, username: G("Username") || null, passportNumber: null, licenseNumber: null,
+    };
+  }
+  // Anything this item type has no place for goes into the note, so nothing is lost
+  const leftovers = DATA_FIELDS.filter(k => !USED_BY_TYPE[bwType].includes(k) && G(k).trim()).map(k => `${k}: ${r[k]}`);
+  if (leftovers.length) note = (note ? note + "\n\n" : "") + leftovers.join("\n");
+  item.notes = note || null;
+  return item;
+}
+
+/** merged rows -> { nordpassCSV, bitwardenJSON, count, conflicts, warnings } */
+function exportVaults(rows, skipArchived) {
+  if (skipArchived) rows = rows.filter(r => !yes(r.Archived || ""));
+  rows = rows.filter(r => Object.values(r).some(v => (v || "").trim())).map(normalize);
+  const conflicts = rows.filter(r => yes(r.Conflict || "")).length;
+  const nordpassCSV = toCSV(NORDPASS_OUT, rows.map(toNordPass));
+  const names = [...new Set(rows.map(r => (r.Folder || "").trim()).filter(Boolean))].sort();
+  const folderIds = {};
+  names.forEach(n => folderIds[n] = newId());
+  const warnings = [];
+  const data = {
+    encrypted: false,
+    folders: names.map(n => ({ id: folderIds[n], name: n })),
+    items: rows.map(r => toBitwarden(r, folderIds, warnings)),
+  };
+  return { nordpassCSV, bitwardenJSON: JSON.stringify(data, null, 2), count: rows.length, conflicts, warnings, rows };
+}
+/* ===== end core ===== */
+
+/* ===== UI ===== */
+const $ = id => document.getElementById(id);
+let loaded = [];   // [{name, text}]
+let result = null;
+let showPw = false;
+const SECRET = new Set(["Password", "CVC", "PIN", "Card Number", "TOTP"]);
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) e.append(k);
+  return e;
+}
+
+function renderFiles() {
+  const box = $("files"); box.textContent = "";
+  const { info } = mergeFiles(loaded);
+  info.forEach((f, idx) => {
+    const badge = f.fmt
+      ? el("span", { class: "badge " + (f.fmt === "NordPass" ? "np" : "bw") }, f.fmt)
+      : el("span", { class: "badge bad" }, "Not recognized");
+    const head = el("div", { class: "file-head" },
+      el("span", { class: "file-name" }, f.name), badge,
+      el("span", { class: "count" }, `${f.count} rows · ${f.headers.length} columns`),
+      el("button", { class: "remove", title: "Remove", onclick: () => { loaded.splice(idx, 1); clearResult(); renderFiles(); } }, "×"));
+    const cols = el("div", { class: "cols" });
+    const extra = new Set(f.extra || []);
+    f.headers.forEach(h => cols.append(el("span", { class: "col" + (extra.has(h) ? " extra" : "") }, h)));
+    const card = el("div", { class: "file" }, head, cols);
+    if (!f.fmt) card.append(el("div", { class: "err" }, "This doesn't look like a NordPass or Bitwarden CSV export. Make sure you exported as CSV and haven't edited the header row."));
+    else if (extra.size) card.append(el("div", { class: "legend" }, `Highlighted columns aren't standard. They'll be kept as extra columns named "${f.fmt}: …".`));
+    box.append(card);
+  });
+  const valid = info.filter(f => f.fmt).length;
+  $("merge").disabled = valid === 0 || info.some(f => !f.fmt);
+  $("reset").classList.toggle("hidden", loaded.length === 0);
+}
+
+function clearResult() {
+  result = null; $("result").textContent = "";
+  ["download", "download-excel", "reveal"].forEach(id => $(id).classList.add("hidden"));
+}
+
+function renderResult() {
+  const r = $("result"); r.textContent = "";
+  const s = result.stats;
+  const stat = (n, l, cls = "") => el("div", { class: "stat " + cls }, el("div", { class: "n" }, String(n)), el("div", { class: "l" }, l));
+  r.append(el("div", { class: "stats" },
+    stat(s.read, "items read"), stat(s.written, "rows in output"),
+    stat(s.merged, "duplicates merged"), stat(s.conflicts, "password conflicts", s.conflicts ? "warn" : "")));
+
+  const show = ["Name", "Type", "Source", "Folder", "URL", "Username", "Password", "Conflict"];
+  const table = el("table");
+  table.append(el("thead", {}, el("tr", {}, ...show.map(c => el("th", {}, c)))));
+  const tb = el("tbody");
+  const sorted = [...result.rows].sort((a, b) => (b.Conflict === "Yes") - (a.Conflict === "Yes") || a.Name.localeCompare(b.Name));
+  sorted.slice(0, 200).forEach(row => {
+    tb.append(el("tr", { class: row.Conflict === "Yes" ? "conflict" : "" }, ...show.map(c => {
+      const v = row[c] || "";
+      if (SECRET.has(c) && v && !showPw) return el("td", {}, el("span", { class: "mask" }, "••••••••"));
+      return el("td", {}, v.length > 60 ? v.slice(0, 57) + "…" : v);
+    })));
+  });
+  table.append(tb);
+  r.append(el("div", { class: "preview-wrap" }, table));
+  if (result.rows.length > 200) r.append(el("p", { class: "legend" }, `Showing 200 of ${result.rows.length} rows. Conflicts are listed first. The download includes everything.`));
+}
+
+async function addFiles(fileList) {
+  for (const f of Array.from(fileList)) { // copy first: the picker's list is cleared after reset
+    if (!/\.csv$/i.test(f.name) && f.type !== "text/csv") continue;
+    const text = await f.text();
+    loaded = loaded.filter(x => x.name !== f.name);
+    loaded.push({ name: f.name, text });
+  }
+  clearResult(); renderFiles();
+}
+
+const drop = $("drop");
+drop.onclick = () => $("picker").click();
+drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("picker").click(); } };
+$("picker").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+// Stop the browser from opening a file dropped outside the box
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+
+$("merge").onclick = () => {
+  result = mergeFiles(loaded);
+  renderResult();
+  ["download", "download-excel", "reveal"].forEach(id => $(id).classList.remove("hidden"));
+};
+function save(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = el("a", { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("download").onclick = () => save("notion_import.csv", "﻿" + toCSV(result.columns, result.rows), "text/csv;charset=utf-8");
+$("download-excel").onclick = () => {
+  const safe = result.rows.map(r => { const o = {}; result.columns.forEach(c => o[c] = excelSafe(r[c] || "")); return o; });
+  save("notion_import_excel.csv", "﻿" + toCSV(result.columns, safe), "text/csv;charset=utf-8");
+};
+$("reveal").onclick = () => {
+  showPw = !showPw; $("reveal").textContent = showPw ? "Hide passwords" : "Show passwords"; renderResult();
+};
+$("reset").onclick = () => { loaded = []; showPw = false; $("reveal").textContent = "Show passwords"; clearResult(); renderFiles(); };
+
+/* ---- tabs ---- */
+function showTab(which) {
+  const m = which === "merge";
+  $("tab-merge").setAttribute("aria-selected", m); $("tab-export").setAttribute("aria-selected", !m);
+  $("panel-merge").classList.toggle("hidden", !m); $("panel-export").classList.toggle("hidden", m);
+}
+$("tab-merge").onclick = () => showTab("merge");
+$("tab-export").onclick = () => showTab("export");
+
+/* ---- export panel ---- */
+let merged2 = null;   // {name, rows} or {name, error}
+let exported = null;
+
+function renderFile2() {
+  const box = $("file2"); box.textContent = "";
+  $("reset2").classList.toggle("hidden", !merged2);
+  $("convert").disabled = !merged2 || !!merged2.error;
+  if (!merged2) return;
+  const badge = merged2.error
+    ? el("span", { class: "badge bad" }, "Not recognized")
+    : el("span", { class: "badge np" }, "Merged CSV");
+  const card = el("div", { class: "file" }, el("div", { class: "file-head" },
+    el("span", { class: "file-name" }, merged2.name), badge,
+    merged2.error ? "" : el("span", { class: "count" }, `${merged2.rows.length} rows`),
+    el("button", { class: "remove", title: "Remove", onclick: reset2 }, "×")));
+  if (merged2.error) card.append(el("div", { class: "err" }, merged2.error));
+  box.append(card);
+}
+
+function clearResult2() {
+  exported = null; $("result2").textContent = "";
+  ["dl-nord", "dl-bw"].forEach(id => $(id).classList.add("hidden"));
+}
+function reset2() { merged2 = null; clearResult2(); renderFile2(); }
+
+async function addMerged(fileList) {
+  const f = Array.from(fileList).find(f => /\.csv$/i.test(f.name) || f.type === "text/csv");
+  if (!f) return;
+  const text = await f.text();
+  merged2 = Object.assign({ name: f.name }, readMerged(text));
+  clearResult2(); renderFile2();
+}
+
+const drop2 = $("drop2");
+drop2.onclick = () => $("picker2").click();
+drop2.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("picker2").click(); } };
+$("picker2").onchange = e => { addMerged(e.target.files); e.target.value = ""; };
+["dragenter", "dragover"].forEach(t => drop2.addEventListener(t, e => { e.preventDefault(); drop2.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop2.addEventListener(t, e => { e.preventDefault(); drop2.classList.remove("over"); }));
+drop2.addEventListener("drop", e => addMerged(e.dataTransfer.files));
+$("skip-archived").onchange = () => { if (exported) $("convert").click(); };
+
+$("convert").onclick = () => {
+  exported = exportVaults(merged2.rows, $("skip-archived").checked);
+  const r = $("result2"); r.textContent = "";
+  const types = {};
+  exported.rows.forEach(x => { const t = (x.Type || "").trim() || "Login"; types[t] = (types[t] || 0) + 1; });
+  const stat = (n, l, cls = "") => el("div", { class: "stat " + cls }, el("div", { class: "n" }, String(n)), el("div", { class: "l" }, l));
+  r.append(el("div", { class: "stats" },
+    stat(exported.count, "items to import"),
+    ...Object.entries(types).map(([t, n]) => stat(n, n === 1 ? t : t === "Identity" ? "Identities" : t + "s")),
+    stat(exported.conflicts, "still marked Conflict", exported.conflicts ? "warn" : "")));
+  const msgs = el("div", { class: "msgs" });
+  if (exported.conflicts) msgs.append(el("div", { class: "msg warn" },
+    `${exported.conflicts} rows are still marked Conflict, so both versions of those logins will be imported. Delete the wrong one in Notion first if you want only one.`));
+  exported.warnings.forEach(w => msgs.append(el("div", { class: "msg warn" }, w)));
+  msgs.append(el("div", { class: "msg info" }, "Delete both files after importing. They contain your passwords in plain text."));
+  r.append(msgs);
+  ["dl-nord", "dl-bw"].forEach(id => $(id).classList.remove("hidden"));
+};
+$("dl-nord").onclick = () => save("nordpass_import.csv", exported.nordpassCSV, "text/csv;charset=utf-8");
+$("dl-bw").onclick = () => save("bitwarden_import.json", exported.bitwardenJSON, "application/json");
+$("reset2").onclick = reset2;
+</script>
+</body>
+</html>
