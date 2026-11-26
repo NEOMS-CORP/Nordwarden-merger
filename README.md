@@ -20,7 +20,7 @@ Bitwarden's CSV export only includes logins and notes, not cards or identities.
 
 ## 2. Merge
 
-1. Open **[neoms-corp.github.io/nordwarden-merge](https://neoms-corp.github.io/nordwarden-merge/)**.
+1. Open **[neoms-corp.github.io/nordwarden-merge](https://jdmcorp.github.io/Nordwarden-merger/)**.
 2. Drag your CSV exports onto the page.
 3. Click **Merge**, check the preview, then click **Download notion_import.csv**.
 
@@ -45,7 +45,7 @@ Delete your exports and `notion_import.csv`, then empty the Recycle Bin or Trash
 ## Going back to NordPass and Bitwarden
 
 1. If you edited the list in Notion, export it: **⋯ → Export → Markdown & CSV**, then unzip it.
-2. Open the [web version](https://neoms-corp.github.io/nordwarden-merge/), go to **Back to NordPass / Bitwarden**, and drop in your CSV.
+2. Open the [web version](https://jdmcorp.github.io/Nordwarden-merger/), go to **Back to NordPass / Bitwarden**, and drop in your CSV.
 3. Download both files and import them:
    - **NordPass:** Settings → Import Items → CSV
    - **Bitwarden:** Tools → Import data → **Bitwarden (json)**
